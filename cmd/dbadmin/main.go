@@ -18,11 +18,13 @@ func main() {
 	conn, err := sql.Open(dbDriver, dbConnString)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "failed to initialize db: %w", err)
+		return
 	}
 
 	defer conn.Close()
 	if err := conn.Ping(); err != nil {
 		fmt.Fprintln(os.Stderr, "unable to connect to db: %w", err)
+		return
 	}
 
 	config.Cfg = config.NewConfig(conn)

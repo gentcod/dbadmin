@@ -3,15 +3,14 @@ package add
 import (
 	"fmt"
 
-	"github.com/gentcod/db-admin/internal/config"
-	"github.com/gentcod/db-admin/internal/db"
 	"github.com/gentcod/db-admin/internal/pkg/utils"
 	"github.com/spf13/cobra"
 )
 
-var ptype string
-var username string
 var password string
+var connLimit int
+var rolAttr []string
+var privileges string
 
 var AddCmd = &cobra.Command{
 	Use:   "add",
@@ -24,72 +23,55 @@ var AddCmd = &cobra.Command{
 		- You may optionally specify a privilege type using the --type flag to assign predefined roles or permission sets.
 		`,
 	Example: `
-		add --user alice --password strongpassword123
+		add --name alice --password strongpassword123
 			Creates a new database user 'alice' with the specified password.
 
-		add --user bob --type readonly
-			Prompts to either generate or manually input a password for user 'bob',
-			and then assigns the 'readonly' access privileges after creation.
+		add --name bob --type user
+			Prompts to either generate or manually input a password for user 'bob'.
+			Creates a new user with allowed database login privilege by default
+
+		add --name developers --type role
+			Prompts to manually parse desired privileges for role 'developer'.
+			Validates parsed values and then creates a new role with chosen privileges
 
 		Notes:
-		- The --user flag is required.
+		- The --name flag is required.
 		- If --password is not specified, the CLI will ask whether to autogenerate one.
-		- If both --user and --password are provided, --type is ignored.`,
+		- If both --name and --password are provided, --type is ignored.
+		- If only --name flag is specified, --type flag is required`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		err := config.Cfg.CreateUserWithPassword(cmd.Context(), db.CreateUserWithPasswordParams{
-			Username: username,
-			Password: password,
-		})
+		err := cmd.ValidateRequiredFlags()
 		if err != nil {
-			return fmt.Errorf("failed to create user: %w", err)
-		}
-		fmt.Printf("\nNew database user has been added successfully. %s with password: %s \n", username, password)
-		return nil
-	},
-	PreRunE: func(cmd *cobra.Command, args []string) error {
-		if cmd.Flags().Changed("user") && !cmd.Flags().Changed("password") {
-			if !cmd.Flags().Changed("type") {
-				return cmd.MarkFlagRequired("type")
-			}
-
-			inputHandler := func(input string) (error, bool) {
-				switch input {
-				case "yes", "YES", "Yes", "Y", "y":
-					password = utils.GenerateRandomPassword()
-					fmt.Printf("\nAdding %s with password: %s... Make sure to write down generated password\n", username, password)
-					return nil, false
-				case "no", "NO", "No", "N", "n":
-					return utils.RunInteractive(
-						"\nEnter password: ",
-						func(input string) (error, bool) {
-							switch input {
-							case "":
-								return fmt.Errorf("password cannot be empty"), true
-							default:
-								if len(input) < 8 {
-									return fmt.Errorf("minimum of 8 characters allowed"), true
-								}
-								password = input
-								return nil, false
-							}
-						},
-					), false
-				default:
-					return fmt.Errorf("invalid input: password is required"), true
-				}
-			}
-
-			return utils.RunInteractive("\nDo you want you autogenerate password, Yes/No (Y/N)? ", inputHandler)
+			return fmt.Errorf("missing required flag: %w", err)
 		}
 
-		if cmd.Flags().Changed("user") && cmd.Flags().Changed("password") {
-			if cmd.Flags().Changed("type") {
-				fmt.Println("role type not needed in when user and password are parsed")
-			}
+		atype, _ := cmd.Flags().GetString("type")
+		if !utils.ValidateAddType(atype) {
+			cmd.PrintErr("CLI: invalid privilege type. Valid types are [user, role]")
+			return fmt.Errorf("invalid privilege type. Valid types are [user, role]")
+		}
 
-			username, _ = cmd.Flags().GetString("user")
+		if cmd.Flags().Changed("password") {
 			password, _ = cmd.Flags().GetString("password")
 			return nil
+		} else {
+			resolvePassword()
+		}
+		switch atype {
+		case "role":
+			return resolveRoleAttr()
+		}
+
+		name, _ := cmd.Flags().GetString("name")
+
+		fmt.Println("Values: ", atype, name)
+		fmt.Println("Values chnaged: ", cmd.Flags().Changed("type"), cmd.Flags().Changed("name"))
+
+		switch atype {
+		case "role":
+			return createRole(cmd, name)
+		case "user":
+			return createUser(cmd, name)
 		}
 
 		return nil
@@ -97,7 +79,9 @@ var AddCmd = &cobra.Command{
 }
 
 func init() {
-	AddCmd.Flags().StringVarP(&ptype, "type", "t", "", "Privilege type you'd like to assign (e.g. user, role) [required]")
-	AddCmd.Flags().StringVarP(&username, "user", "u", "", "Username to add [required]")
+	AddCmd.Flags().StringP("type", "t", "", "Privilege type you'd like to assign (e.g. user, role) [required]")
+	AddCmd.MarkFlagRequired("type")
+	AddCmd.Flags().StringP("name", "n", "", "Username to add [required]")
+	AddCmd.MarkFlagRequired("name")
 	AddCmd.Flags().StringVarP(&password, "password", "p", "", "Password is the associated auth for a Username [required if type is user]")
 }
