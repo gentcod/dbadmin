@@ -1,14 +1,11 @@
-.PHONY:
+.PHONY: build run test
+
 build:
 	gofmt -l -s -w .
 	go build -o bin/dbadmin ./cmd/dbadmin
 
-.PHONY: run
 run:
-	./bin/dbadmin
-
-sqlc:
-	sqlc generate
+	./bin/dbadmin -d postgres -D postgres://dbv:secret@localhost:5431/dummy_bank?sslmode=disable
 
 test:
 	go test -v -cover -short ./...

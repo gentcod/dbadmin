@@ -3,9 +3,11 @@ package db
 import (
 	"context"
 	"fmt"
+
+	"github.com/lib/pq"
 )
 
-const createUser = "CREATE USER %s WITH PASSWORD '%s';"
+const createUser = "CREATE USER %s WITH PASSWORD %s;"
 
 type CreateUserWithPasswordParams struct {
 	Username string `json:"username"`
@@ -13,7 +15,7 @@ type CreateUserWithPasswordParams struct {
 }
 
 func (q *Queries) CreateUserWithPassword(ctx context.Context, arg CreateUserWithPasswordParams) error {
-	query := fmt.Sprintf(createUser, arg.Username, arg.Password)
+	query := fmt.Sprintf(createUser, pq.QuoteIdentifier(arg.Username), pq.QuoteLiteral(arg.Password))
 	_, err := q.db.ExecContext(ctx, query)
 	return err
 }
@@ -26,7 +28,7 @@ type CreateRoleParams struct {
 }
 
 func (q *Queries) CreateRole(ctx context.Context, arg CreateRoleParams) error {
-	query := fmt.Sprintf(createRole, arg.RoleName, arg.Privileges)
+	query := fmt.Sprintf(createRole, pq.QuoteIdentifier(arg.RoleName), arg.Privileges)
 	_, err := q.db.ExecContext(ctx, query)
 	return err
 }

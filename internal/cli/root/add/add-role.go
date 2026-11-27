@@ -1,18 +1,23 @@
 package add
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/gentcod/db-admin/internal/config"
 	"github.com/gentcod/db-admin/internal/db"
 	"github.com/gentcod/db-admin/internal/pkg/utils"
+	"github.com/go-sql-driver/mysql"
+	"github.com/lib/pq"
 	"github.com/spf13/cobra"
 )
 
 func resolveRoleAttr() error {
+	connLimit = -1
+	rolAttr = nil
 	inputHandler := func(input string) (error, bool) {
-		rolAttr = strings.Split(input, " ")
+		rolAttr = strings.Fields(input)
 		valid, limit, err := utils.ValidateRoleAttrs(rolAttr)
 		if !valid {
 			errMsg := fmt.Sprintf(`invalid input: one or more input is/are not allowed
@@ -44,12 +49,12 @@ func resolveRoleAttr() error {
 	}
 
 	return utils.RunInteractive(
-		"\nParse attributes you'd like to assign to new role",
+		"\nParse attributes you'd like to assign to new role (or type 'exit' to cancel):",
 		inputHandler,
 	)
 }
 
-// ParseAttributesToStr converts the parsed role attributes to a single string to be parsed as query
+// parseAttributesToStr converts the parsed role attributes to a single string to be parsed as query
 func parseAttributesToStr(attrs []string) (privilege string) {
 	for _, s := range attrs {
 		switch s {
@@ -73,9 +78,17 @@ func createRole(cmd *cobra.Command, name string) error {
 		Privileges: privileges,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to create user: %w", err)
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "42710" {
+			return fmt.Errorf("role '%s' already exists", name)
+		}
+		var myErr *mysql.MySQLError
+		if errors.As(err, &myErr) && (myErr.Number == 1396 || myErr.Number == 1062) {
+			return fmt.Errorf("role '%s' already exists", name)
+		}
+		return fmt.Errorf("failed to create role: %w", err)
 	}
 
-	fmt.Printf("\nNew database role has been added successfully with privileges: %v", privileges)
+	fmt.Printf("\nNew database role '%s' has been added successfully with privileges:%s\n", name, privileges)
 	return nil
 }
